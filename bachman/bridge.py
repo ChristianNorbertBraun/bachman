@@ -105,6 +105,18 @@ TOOLS = [
 
 
 BUILTIN = frozenset(t["name"] for t in TOOLS)
+# The access class of every built-in tool (see access.py). A new tool needs an entry; a test compares the names.
+ACCESS = {
+    "podcast_list_episodes": "own-read",
+    "podcast_get_transcript": "own-read",
+    "podcast_get_agenda": "own-read",
+    "podcast_create_agenda": "internal-write",    # the planning document is shared with the hosts only
+    "podcast_draft_texts": "internal-write",      # stores a draft, changes nothing on a platform
+    "podcast_schedule_youtube": "outward-write",
+    "podcast_schedule_spotify": "outward-write",
+    "bachman_update_check": "own-read",
+    "bachman_update_apply": "internal-write",
+}
 
 
 class RpcError(Exception):
@@ -158,6 +170,14 @@ class Bridge:
         listed += [{"name": t.name, "description": t.description, "inputSchema": t.schema}
                    for t, _ in self._extra.values() if self._allowed(who, t.name)]
         return listed
+
+    def access(self, who: str) -> list[dict]:
+        """For the access report: every tool this client may use, with its group and access class."""
+        out = [{"name": t["name"], "group": t["name"].split("_", 1)[0], "class": ACCESS[t["name"]]}
+               for t in TOOLS if self._allowed(who, t["name"])]
+        out += [{"name": t.name, "group": instance, "class": t.access}
+                for t, instance in self._extra.values() if self._allowed(who, t.name)]
+        return out
 
     def handle(self, msg, who: str = "merlin") -> dict | None:
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":

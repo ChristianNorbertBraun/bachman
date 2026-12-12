@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from ..access import CLASSES
+
 
 class ConnectorError(Exception):
     """A failure that is safe to show to the chat agent (no secrets, no internals)."""
@@ -37,12 +39,15 @@ class Tool:
     schema: dict              # JSON schema of the arguments
     handler: Callable[[dict], str]
     writes: bool = False
+    access: str = ""          # one of access.CLASSES; a tool that writes has a class ending in -write
 
 
 class Connector:
     """Base class. `settings` is the connector's table from config.toml, `conf_dir` its credential directory."""
 
     name = ""   # the connector type
+    credential_kind = ""                    # for the access report: what kind of credential this is
+    credential_files: tuple[str, ...] = ()  # ... and the files in the credential directory it consists of
 
     def __init__(self, settings: dict, conf_dir: Path, http, instance: str | None = None):
         self.settings, self.conf_dir, self.http = settings, conf_dir, http
@@ -60,7 +65,11 @@ class Connector:
         allow = self.settings.get("write", False)
         if not isinstance(allow, bool):
             raise ConnectorError(f"[connectors.{self.instance}] write must be true or false")
-        return [t for t in self.all_tools() if allow or not t.writes]
+        tools = self.all_tools()
+        for t in tools:
+            if t.access not in CLASSES or t.writes != t.access.endswith("-write"):
+                raise ValueError(f"{t.name} has no access class that fits (see access.py)")
+        return [t for t in tools if allow or not t.writes]
 
 
 RESERVED = {"podcast", "bachman", "spotify", "google"}  # groups and credential directories of the built-in tools

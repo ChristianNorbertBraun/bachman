@@ -6,6 +6,7 @@
   python3 -m bachman google-login           sign in to the podcast's Google account (once, interactive)
   python3 -m bachman agenda [section]       print the current episode's notes, or one section (or: topics, outline)
   python3 -m bachman announce [--dry-run]   start the discussion thread for an episode that is out (run by a timer)
+  python3 -m bachman access                 print the access report: which client may use which tool
   python3 -m bachman config-check           can this code read the installed config?
   python3 -m bachman version
 """
@@ -15,9 +16,40 @@ import argparse
 import signal
 import sys
 import threading
-from . import config, updater
+from . import access, config, updater
 from .connectors import ConnectorError
 from .version import __version__
+
+
+def _report(paths: config.Paths, bridge, loaded) -> dict:
+    import datetime as dt
+
+    return access.report("bachman", __version__, bridge, paths.token_files(),
+                         access.credentials(paths, loaded, expert=config.load_expert(paths.config) is not None),
+                         dt.datetime.now(dt.timezone.utc))
+
+
+def _publish_access(paths: config.Paths, bridge, loaded) -> None:
+    """Write the access report when [access] asks for it. A failure is said, it never stops the service."""
+    try:
+        cfg = config.load_access(paths.config)
+        if cfg is not None:
+            access.write(_report(paths, bridge, loaded), cfg.dir, cfg.name)
+    except Exception as e:  # only the kind of error is said: its text could hold a path
+        print(f"access report not written: {type(e).__name__}", file=sys.stderr)
+
+
+def cmd_access(_: argparse.Namespace) -> int:
+    import json
+
+    from . import connectors
+    from .bridge import Bridge
+
+    paths = config.Paths.default()
+    loaded = connectors.load(config.load_connector_tables(paths.config), paths.conf, None)
+    bridge = Bridge(None, log=lambda *_: None, connectors=tuple(loaded), clients=config.load_clients(paths.config))
+    print(json.dumps(_report(paths, bridge, loaded), ensure_ascii=False, indent=1, sort_keys=True))
+    return 0
 
 
 def cmd_serve(_: argparse.Namespace) -> int:
@@ -33,16 +65,18 @@ def cmd_serve(_: argparse.Namespace) -> int:
     expert_cfg = config.load_expert(paths.config)
     port = config.load_port(paths.config)
     spotify = Spotify(requests, paths.spotify, paths.state / "ops.json")
+    loaded = tuple(connectors.load(config.load_connector_tables(paths.config), paths.conf, requests))
     bridge = Bridge(spotify, update=config.load_update(paths.config),
                     last_result=lambda: updater.last_result(paths.state),
                     google=Google(requests, paths.google), agenda=config.load_agenda(paths.config),
                     publish=config.load_publish(paths.config),
-                    connectors=tuple(connectors.load(config.load_connector_tables(paths.config), paths.conf, requests)),
+                    connectors=loaded,
                     clients=config.load_clients(paths.config),
                     expert=writer.Expert(requests, expert_cfg, paths.conf / "expert" / "token") if expert_cfg else None,
                     drafts=writer.Drafts(paths.state / "drafts.json"))
     server = serve(bridge, tokens, port)
     updater.mark_running(paths.state)
+    _publish_access(paths, bridge, loaded)
     print(f"bachman {__version__} on 127.0.0.1:{port} for {', '.join(sorted(tokens))}")
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -60,6 +94,7 @@ def cmd_config_check(_: argparse.Namespace) -> int:
     document = config.load_agenda(paths.config)
     config.load_publish(paths.config)
     config.load_expert(paths.config)
+    access_cfg = config.load_access(paths.config)
     announce_cfg = config.load_announce(paths.config)
     from . import connectors
 
@@ -71,7 +106,8 @@ def cmd_config_check(_: argparse.Namespace) -> int:
         if unknown:
             raise config.ConfigError(f"[clients.{name}] names unknown tool groups: {', '.join(sorted(unknown))}")
     print(f"config ok (updates {'on' if update else 'off'}, planning document {'set' if document else 'not set'}, "
-          f"connectors: {', '.join(c.instance for c in loaded) or 'none'})")
+          f"connectors: {', '.join(c.instance for c in loaded) or 'none'}, "
+          f"access report {'on' if access_cfg else 'off'})")
     return 0
 
 
@@ -175,6 +211,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve").set_defaults(fn=cmd_serve)
     sub.add_parser("config-check").set_defaults(fn=cmd_config_check)
+    sub.add_parser("access").set_defaults(fn=cmd_access)
     sub.add_parser("google-login").set_defaults(fn=cmd_google_login)
     an = sub.add_parser("announce")
     an.add_argument("--dry-run", action="store_true", help="only say what would be posted")
