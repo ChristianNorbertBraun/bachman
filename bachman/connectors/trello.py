@@ -62,6 +62,8 @@ def _due(args: dict) -> str | None:
 
 class TrelloConnector(Connector):
     name = "trello"
+    credential_kind = "api-key"
+    credential_files = ("key", "token")
 
     def check_settings(self) -> None:
         board = self.settings.get("board")
@@ -243,32 +245,32 @@ class TrelloConnector(Connector):
                  "Show a Trello board: every list with its cards, in the order shown in Trello. Without arguments it shows "
                  "the configured board; pass `board` (address or id) for another one, or `board` = boards to list all boards "
                  "of the account. Read-only.",
-                 {"type": "object", "properties": {"board": {"type": "string"}}}, self.get_board),
+                 {"type": "object", "properties": {"board": {"type": "string"}}}, self.get_board, access="own-read"),
             Tool(f"{p}_get_card",
                  "Show one Trello card in full: description, checklists, attachments and the latest comments. Read-only.",
-                 {"type": "object", "required": ["card"], "properties": {"card": card}}, self.get_card),
+                 {"type": "object", "required": ["card"], "properties": {"card": card}}, self.get_card, access="own-read"),
             Tool(f"{p}_create_card",
                  "Create a card in a list of a Trello board. WRITES to Trello. `list` is the name of the list; `position` is "
                  "top or bottom (default bottom). Only call it when the user asks for it.",
                  {"type": "object", "required": ["list", "name"],
                   "properties": {"list": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"},
                                  "due": {"type": "string"}, "position": {"type": "string", "enum": ["top", "bottom"]},
-                                 "board": {"type": "string"}}}, self.create_card, writes=True),
+                                 "board": {"type": "string"}}}, self.create_card, writes=True, access="internal-write"),
             Tool(f"{p}_move_card",
                  "Move a Trello card to another list of its board. WRITES to Trello. `list` is the name of the target list. "
                  "Only call it when the user asks for it.",
                  {"type": "object", "required": ["card", "list"],
                   "properties": {"card": card, "list": {"type": "string"}, "position": {"type": "string", "enum": ["top", "bottom"]}}},
-                 self.move_card, writes=True),
+                 self.move_card, writes=True, access="internal-write"),
             Tool(f"{p}_update_card",
                  "Change the name, the description or the due date of a Trello card. WRITES to Trello. A description replaces "
                  "the old one completely, so read the card first when you only want to add something. Pass due = \"\" to "
                  "clear the date. Only call it when the user asks for it.",
                  {"type": "object", "required": ["card"],
                   "properties": {"card": card, "name": {"type": "string"}, "description": {"type": "string"},
-                                 "due": {"type": "string"}, "due_done": {"type": "boolean"}}}, self.update_card, writes=True),
+                                 "due": {"type": "string"}, "due_done": {"type": "boolean"}}}, self.update_card, writes=True, access="internal-write"),
             Tool(f"{p}_add_comment",
                  "Add a comment to a Trello card. WRITES to Trello. Only call it when the user asks for it.",
                  {"type": "object", "required": ["card", "text"], "properties": {"card": card, "text": {"type": "string"}}},
-                 self.add_comment, writes=True),
+                 self.add_comment, writes=True, access="internal-write"),
         ]

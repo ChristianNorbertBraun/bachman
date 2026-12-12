@@ -33,6 +33,10 @@ config.toml:
     [server]
     port = 8766                  # optional: another port for a second instance on the same machine
 
+    [access]                     # optional: write the access report at every start (see access.py)
+    dir = "/srv/agent-access"    # an existing directory this user may write to
+    name = "bachman"             # optional: the file is <name>.json; a second instance needs another name
+
     [expert]                     # optional: a model that writes the episode texts (see writer.py)
     url = "http://127.0.0.1:8768/mcp"
     skill = "podcast/shownotes"  # optional: the skill with the show's writing rules
@@ -83,6 +87,12 @@ class PublishConfig:
 
 
 @dataclass(frozen=True)
+class AccessConfig:
+    dir: Path
+    name: str = "bachman"
+
+
+@dataclass(frozen=True)
 class Paths:
     conf: Path
     state: Path
@@ -104,6 +114,10 @@ class Paths:
     @property
     def token(self) -> Path:
         return self.conf / f"token-{CLIENT}"
+
+    def token_files(self) -> dict[str, Path]:
+        """{client name: its token file}, for the access report."""
+        return {p.name[len("token-"):]: p for p in sorted(self.conf.glob("token-*")) if p.is_file()}
 
     def tokens(self) -> dict[str, str]:
         """Every chat client with a token file: {client name: token}."""
@@ -221,6 +235,21 @@ def load_expert(path: Path):
         raise ConfigError("[expert] timeout_seconds must be a number from 10 to 1800")
     return ExpertConfig(url, section.get("skill", ""), section.get("tool", "gregory_ask") or "gregory_ask", timeout,
                         section.get("instructions", ""))
+
+
+def load_access(path: Path) -> AccessConfig | None:
+    """The [access] section, or None when no access report is wanted."""
+    section = _load(path).get("access")
+    if section is None:
+        return None
+    if not isinstance(section, dict):
+        raise ConfigError("[access] must be a table")
+    directory, name = section.get("dir"), section.get("name", "bachman")
+    if not (isinstance(directory, str) and directory.startswith("/")):
+        raise ConfigError("[access] dir must be an absolute path")
+    if not (isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]{1,23}", name)):
+        raise ConfigError("[access] name must be 2 to 24 lowercase letters, digits and hyphens")
+    return AccessConfig(Path(directory), name)
 
 
 def load_port(path: Path) -> int:

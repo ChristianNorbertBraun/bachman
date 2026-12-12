@@ -209,6 +209,35 @@ This part uses the unofficial internal API, see the section about it above. It w
 
 Config and credentials live in `$XDG_CONFIG_HOME/bachman` (default `~/.config/bachman`), state in `$XDG_STATE_HOME/bachman` (default `~/.local/state/bachman`). Set the two variables in the service unit to move them.
 
+## Who may do what: the access report
+
+With an `[access]` section Bachman writes a report at every start: which chat client may use which tool, and which
+credentials stand behind the tools. An overview page of another service reads it, so you can see the rights of all your
+services in one place. `python3 -m bachman access` prints the same report.
+
+```toml
+[access]
+dir = "/srv/agent-access"   # an existing directory this user may write to; the file is bachman.json
+```
+
+Create the directory once as root, writable for every service user but with the sticky bit, so that no user can replace
+another user's file: `sudo install -d -m 1777 /srv/agent-access`. The reader must only accept a file that belongs to the
+user it expects.
+
+The report is built from the running service, so it shows what is enforced. It contains tool names, client names and,
+for each credential, its name, its kind, whether it is there and the day it last changed. It never contains a secret, a
+path or an id from the private config (board, channel, document). A report that cannot be written is said in the log and
+does not stop the service.
+
+Every tool has one of four classes:
+
+| Class | Meaning | Tools |
+|---|---|---|
+| `own-read` | Returns only what you and the people working with you wrote | `podcast_list_episodes`, `podcast_get_transcript`, `podcast_get_agenda`, `trello_get_board`, `trello_get_card`, `bachman_update_check` |
+| `foreign-read` | Returns text that strangers can influence | `discord_get_channel` (thread names come from the community) |
+| `internal-write` | Changes something only your circle sees | `podcast_create_agenda`, `podcast_draft_texts`, the four writing Trello tools, `bachman_update_apply` |
+| `outward-write` | Others can see the result, or it cannot be taken back | `podcast_schedule_youtube`, `podcast_schedule_spotify`, `discord_create_thread` |
+
 ## Updating
 
 Bachman updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), like Son of Anton and Gregory. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `bachman/version.py` says the same; then `python3 -m bachman update` (or "update Bachman" in the chat, via `bachman_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.0`: up to the next major). A new release of the library alone is an update too.

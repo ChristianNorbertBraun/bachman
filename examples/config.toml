@@ -33,6 +33,9 @@ write = true                     # also offer discord_create_thread to the chat 
 # [clients.anton]                # limit the chat client with the token file token-anton
 # tools = ["devboard"]           # connector instances, "podcast", "bachman"; clients not listed here may use everything
 
+# [access]                      # write the access report at every start (who may use which tool)
+# dir = "/srv/agent-access"      # an existing directory this user may write to; the file is bachman.json
+
 # [server]
 # port = 8766                    # another port for a second instance on the same machine
 

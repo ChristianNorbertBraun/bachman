@@ -26,6 +26,8 @@ ARCHIVE_AFTER_MINUTES = 10080  # a week without activity, the longest Discord of
 
 class DiscordConnector(Connector):
     name = "discord"
+    credential_kind = "bot-token"
+    credential_files = ("token",)
 
     def check_settings(self) -> None:
         channel = self.settings.get("channel")
@@ -112,10 +114,11 @@ class DiscordConnector(Connector):
         return [
             Tool(f"{p}_get_channel",
                  "Show the Discord channel the threads are started in and its active threads. Read-only.",
-                 {"type": "object", "properties": {}}, self.get_channel),
+                 {"type": "object", "properties": {}}, self.get_channel, access="foreign-read"),  # thread names come from the community
             Tool(f"{p}_create_thread",
                  "Start a public thread in the Discord channel, with an optional first message. WRITES to Discord, where "
                  "everyone on the server sees it. Only call it when the user asks for it.",
                  {"type": "object", "required": ["name"],
-                  "properties": {"name": {"type": "string"}, "message": {"type": "string"}}}, self.create_thread, writes=True),
+                  "properties": {"name": {"type": "string"}, "message": {"type": "string"}}}, self.create_thread, writes=True,
+                 access="outward-write"),
         ]
