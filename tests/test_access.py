@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
         self.put("trello/token", "TRELLO-TOKEN-SECRET")
         self.put("discord/token", "DISCORD-SECRET")
         for client in ("merlin", "anton"):
-            self.put(f"token-{client}", "CLIENT-TOKEN-SECRET" * 3)
+            self.put(f"token-{client}", "CLIENT-TOKEN-SECRET" * 3 + f"-{client}")  # each client its own
 
     def connectors(self, write=True):
         return (TrelloConnector({"board": f"https://trello.com/b/{BOARD}/x", "write": write}, self.paths.conf / "trello", None, "trello"),

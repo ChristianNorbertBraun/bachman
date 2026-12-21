@@ -7,13 +7,12 @@ release the owner published, nothing else.
 from __future__ import annotations
 
 import datetime as dt
-import hmac
-import json
 import re
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
+
+from agent_tool_base import mcp, server
+from agent_tool_base.mcp import text as _text
 
 from . import agenda, docwriter, rules, spwriter, updater, writer, youtube, ytwriter
 from .connectors import Connector, ConnectorError
@@ -22,8 +21,6 @@ from .google import Google, GoogleError
 from .spotify import Spotify, SpotifyError
 from .version import __version__
 
-PROTOCOL = "2025-03-26"
-SUPPORTED = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BODY = 100_000
 # Hermes spills MCP results above 50,000 characters to a file, which the agent then reads unreliably.
 TRANSCRIPT_CHUNK = 40_000
@@ -119,16 +116,6 @@ ACCESS = {
 }
 
 
-class RpcError(Exception):
-    def __init__(self, code: int, message: str):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
-def _text(text: str, error: bool = False) -> dict:
-    return {"content": [{"type": "text", "text": text}], "isError": error}
-
-
 def _day(seconds: int | None) -> str:
     return dt.datetime.fromtimestamp(seconds, BERLIN).strftime("%Y-%m-%d") if seconds else "unknown"
 
@@ -156,6 +143,7 @@ class Bridge:
         self.update = update
         self._plan, self._spawn, self._last_result = plan, spawn, last_result
         self._uris: dict[str, str] = {}
+        self.endpoint = mcp.Endpoint("bachman", __version__, self._tools, self._call)
 
     def _allowed(self, who: str, name: str) -> bool:
         """May this client use this tool? A client without an entry under [clients] may use everything."""
@@ -180,28 +168,8 @@ class Bridge:
         return out
 
     def handle(self, msg, who: str = "merlin") -> dict | None:
-        if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
-            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
-        if "id" not in msg:  # notification (e.g. notifications/initialized): no response
-            return None
-        try:
-            result = self._dispatch(msg.get("method"), msg.get("params") or {}, who)
-        except RpcError as e:
-            return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": e.code, "message": e.message}}
-        return {"jsonrpc": "2.0", "id": msg["id"], "result": result}
-
-    def _dispatch(self, method, params: dict, who: str) -> dict:
-        if method == "initialize":
-            wanted = params.get("protocolVersion")
-            return {"protocolVersion": wanted if wanted in SUPPORTED else PROTOCOL,
-                    "capabilities": {"tools": {}}, "serverInfo": {"name": "bachman", "version": __version__}}
-        if method == "ping":
-            return {}
-        if method == "tools/list":
-            return {"tools": self._tools(who)}
-        if method == "tools/call":
-            return self._call(params.get("name"), params.get("arguments") or {}, who)
-        raise RpcError(-32601, "method not found")
+        """One JSON-RPC message from the client `who`; the protocol is agent_tool_base.mcp."""
+        return self.endpoint.handle(msg, who)
 
     def _call(self, name, args: dict, who: str = "merlin") -> dict:
         handlers = {"podcast_list_episodes": self._list, "podcast_get_transcript": self._transcript,
@@ -211,8 +179,8 @@ class Bridge:
                     "bachman_update_check": self._update_check, "bachman_update_apply": self._update_apply}
         handlers.update({tool_name: tool.handler for tool_name, (tool, _) in self._extra.items()})
         # a tool the client may not use looks exactly like one that does not exist
-        if name not in handlers or not isinstance(args, dict) or not self._allowed(who, name):
-            raise RpcError(-32602, "unknown tool")
+        if name not in handlers or not self._allowed(who, name):
+            raise mcp.unknown_tool()
         try:
             text = handlers[name](args)
         except (SpotifyError, GoogleError, ConnectorError, docwriter.WriteRefused, rules.Refused, writer.ExpertError,
@@ -557,71 +525,10 @@ class Bridge:
 
 
 def make_handler(bridge: Bridge, tokens: dict[str, str]):
-    expected = {name: f"Bearer {token}" for name, token in tokens.items()}
-
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, *args):  # request lines are noise and must never include headers
-            pass
-
-        def _reply(self, code: int, body: bytes = b"") -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            if code == 405:
-                self.send_header("Allow", "POST")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _client(self) -> str | None:
-            """The client name for a valid token, or None after the error was sent."""
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-            if host not in ("127.0.0.1", "localhost") or self.headers.get("Origin"):
-                self._reply(403, b'{"error":"forbidden"}')  # blocks DNS rebinding and browser pages
-                return None
-            auth = self.headers.get("Authorization", "")
-            who = None
-            for name, value in expected.items():  # no early exit: constant work per request
-                if hmac.compare_digest(auth.encode(), value.encode()):
-                    who = name
-            if who is None:
-                self._reply(401, b'{"error":"unauthorized"}')
-            return who
-
-        def do_POST(self):
-            if self.path != "/mcp":
-                return self._reply(404, b'{"error":"not found"}')
-            who = self._client()
-            if who is None:
-                return
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                return self._reply(400, b'{"error":"bad length"}')
-            if length > MAX_BODY:
-                return self._reply(413, b'{"error":"too large"}')
-            try:
-                msg = json.loads(self.rfile.read(length) or b"null")
-            except ValueError:
-                err = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
-                return self._reply(400, json.dumps(err).encode())
-            out = ([r for r in (bridge.handle(m, who) for m in msg) if r] if isinstance(msg, list)
-                   else bridge.handle(msg, who))
-            if not out:
-                return self._reply(202)  # only notifications
-            self._reply(200, json.dumps(out).encode())
-
-        def do_GET(self):  # no server-initiated stream
-            self._reply(405, b'{"error":"method not allowed"}')
-
-        do_DELETE = do_GET
-
-    return Handler
+    """The HTTP handler of agent_tool_base.server for this bridge."""
+    return server.make_handler(lambda msg, who: bridge.handle(msg, who), tokens, bridge.log, max_body=MAX_BODY)
 
 
-def serve(bridge: Bridge, tokens: dict[str, str], port: int) -> ThreadingHTTPServer:
+def serve(bridge: Bridge, tokens: dict[str, str], port: int):
     """Start the endpoint on 127.0.0.1 in a daemon thread. Call .shutdown() to stop it."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(bridge, tokens))
-    threading.Thread(target=server.serve_forever, name="bridge", daemon=True).start()
-    return server
+    return server.serve(lambda msg, who: bridge.handle(msg, who), tokens, port, bridge.log, max_body=MAX_BODY)
