@@ -58,7 +58,7 @@ Requirements: Linux with systemd, Python 3.11+, `python3-requests` from the dist
 2. Install the first version, as `bachman`, with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate) (it puts the newest release and the library into `~/releases/<version>+u<library>` and points `~/current` at it; the restart at the end fails until step 7, that is expected):
 
 ```
-d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.0.0.tar.gz | tar xz -C "$d" --strip-components=1
+d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.1.0.tar.gz | tar xz -C "$d" --strip-components=1
 PYTHONPATH="$d" python3 -m agent_tool_selfupdate update --repo <owner>/bachman --publisher <owner> --yes
 ```
 3. Enter the cookies yourself: `sudo -u bachman bash ~bachman/current/setup/set-spotify-cookies.sh`. Nothing is printed.
@@ -240,7 +240,15 @@ Every tool has one of four classes:
 
 ## Updating
 
-Bachman updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), like Son of Anton and Gregory. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `bachman/version.py` says the same; then `python3 -m bachman update` (or "update Bachman" in the chat, via `bachman_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.0`: up to the next major). A new release of the library alone is an update too.
+Bachman updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), like Son of Anton and Gregory. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `bachman/version.py` says the same; then `python3 -m bachman update` (or "update Bachman" in the chat, via `bachman_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.1`: up to the next major). A new release of the library alone is an update too.
+
+Since 0.14.0 the MCP protocol, the HTTP endpoint, the token files and the access report come from [agent-tool-base](https://github.com/ChristianNorbertBraun/agent-tool-base), which the agent services share. `selfupdate.toml` names its exact version; a new version of it reaches an installation with a new release of Bachman. The installed updater must be agent-tool-selfupdate 1.1.0 or newer before 0.14.0 is installed; if it is not, the update is refused and `python3 -m bachman update --to v0.13.0` as the service user brings the new updater first.
+
+What a chat client can notice since 0.14.0: two clients may no longer share one token (the service does not start); a
+request without `Content-Length`, with `Transfer-Encoding` or with a second `Host` header is refused, as is a batch of
+more than 10 messages; a refused request ends its connection; `PUT`, `PATCH`, `HEAD` and `OPTIONS` get 405 like
+`GET`; a client that sends nothing for 30 seconds is dropped; a tool call whose `arguments` are not an object is
+"invalid params" (an empty list or `null` still means no arguments).
 
 1. Only releases published **by the login in `[update] publisher`**, no drafts, no pre-releases, newer than the running version (no downgrades). Nothing the chat agent does can publish one. To be sure, restrict tag creation of `v*` to yourself in a GitHub ruleset.
 2. Both archives are unpacked next to the old version (`~/releases/<version>+u<library>`, plain files only, no links or `..`). The library's and Bachman's tests run in a bubblewrap sandbox that cannot see the home of the service user, so the stored credentials are out of reach until the tests passed. The new updater must still find the releases (probe), and the new code must read your real config (`bachman config-check`).
@@ -259,10 +267,10 @@ This closes a loop with Son of Anton: ask it for a missing tool, review and merg
 python3 -m unittest discover -s tests
 ```
 
-The tests of the update adapter need agent-tool-selfupdate next to the package (it is in `.gitignore`); without it they are skipped. Fetch it with:
+Two shared packages must sit next to `bachman/` (both in `.gitignore`, an installation puts them there): agent-tool-base, which the code imports, and agent-tool-selfupdate, which the update adapter's tests need. Fetch the versions `selfupdate.toml` names with:
 
 ```
-d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.0.0.tar.gz | tar xz -C "$d" --strip-components=1
+d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.1.0.tar.gz | tar xz -C "$d" --strip-components=1
 PYTHONPATH="$d" python3 -m agent_tool_selfupdate fetch --publisher ChristianNorbertBraun --into .
 ```
 

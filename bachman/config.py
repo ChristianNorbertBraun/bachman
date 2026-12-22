@@ -54,6 +54,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from agent_tool_base import tokens
+
 PORT = 8766
 CLIENT = "merlin"  # name of the one chat client; its token file is token-<name>
 SORT_DIRECTIONS = ("newest_first", "oldest_first")
@@ -117,14 +119,17 @@ class Paths:
 
     def token_files(self) -> dict[str, Path]:
         """{client name: its token file}, for the access report."""
-        return {p.name[len("token-"):]: p for p in sorted(self.conf.glob("token-*")) if p.is_file()}
+        try:
+            return tokens.files(self.conf)
+        except tokens.TokenError as e:
+            raise ConfigError(str(e)) from None
 
     def tokens(self) -> dict[str, str]:
         """Every chat client with a token file: {client name: token}."""
-        found = {p.name[len("token-"):]: load_token(p) for p in sorted(self.conf.glob("token-*")) if p.is_file()}
-        if not found:
-            raise ConfigError(f"no token file (token-<client>) in {self.conf.name}")
-        return found
+        try:
+            return tokens.load_all(self.conf)
+        except tokens.TokenError as e:
+            raise ConfigError(str(e)) from None
 
     @property
     def google(self) -> Path:
@@ -289,9 +294,6 @@ def load_update(path: Path) -> UpdateConfig | None:
 
 def load_token(path: Path) -> str:
     try:
-        token = path.read_text().strip()
-    except OSError:
-        raise ConfigError(f"{path.name} is missing") from None
-    if len(token) < 32:
-        raise ConfigError(f"{path.name} is too short")
-    return token
+        return tokens.load(path)
+    except tokens.TokenError as e:
+        raise ConfigError(str(e)) from None
