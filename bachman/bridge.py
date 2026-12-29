@@ -11,7 +11,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from agent_tool_base import mcp, server
+from agent_tool_base import mailtools, mcp, server
 from agent_tool_base.mcp import text as _text
 
 from . import agenda, docwriter, rules, spwriter, updater, writer, youtube, ytwriter
@@ -126,9 +126,13 @@ class Bridge:
                  publish: PublishConfig = PublishConfig(), now=lambda: dt.datetime.now(dt.timezone.utc),
                  sleep=time.sleep, connectors: tuple[Connector, ...] = (),
                  clients: dict[str, frozenset[str]] | None = None,
-                 expert: writer.Expert | None = None, drafts: writer.Drafts | None = None):
+                 expert: writer.Expert | None = None, drafts: writer.Drafts | None = None,
+                 mail: mailtools.MailTools | None = None):
         self.spotify = spotify
         self.expert, self.drafts = expert, drafts
+        # the mail tools of agent-tool-base, when the config names a mailbox. Who gets them is said there, per
+        # mailbox (`clients`), not under [clients]: nobody has a mailbox by default.
+        self.mail = mail
         # tools that come from connectors: {tool name: (tool, connector instance)}
         self._extra = {}
         for connector in connectors:
@@ -136,6 +140,8 @@ class Bridge:
                 if tool.name in self._extra or tool.name in BUILTIN:
                     raise ValueError(f"two tools are called {tool.name}")
                 self._extra[tool.name] = (tool, connector.instance)
+        if mail is not None and set(mail.names()) & (set(self._extra) | BUILTIN):
+            raise ValueError("a connector tool has the name of a mail tool")
         self.clients = clients or {}
         self.google, self.agenda = google, agenda
         self.publish, self._now, self._sleep = publish, now, sleep
@@ -157,6 +163,8 @@ class Bridge:
         listed = [t for t in TOOLS if self._allowed(who, t["name"])]
         listed += [{"name": t.name, "description": t.description, "inputSchema": t.schema}
                    for t, _ in self._extra.values() if self._allowed(who, t.name)]
+        if self.mail is not None:
+            listed += self.mail.definitions(who)
         return listed
 
     def access(self, who: str) -> list[dict]:
@@ -165,6 +173,8 @@ class Bridge:
                for t in TOOLS if self._allowed(who, t["name"])]
         out += [{"name": t.name, "group": instance, "class": t.access}
                 for t, instance in self._extra.values() if self._allowed(who, t.name)]
+        if self.mail is not None:
+            out += self.mail.access(who)
         return out
 
     def handle(self, msg, who: str = "merlin") -> dict | None:
@@ -179,6 +189,9 @@ class Bridge:
                     "bachman_update_check": self._update_check, "bachman_update_apply": self._update_apply}
         handlers.update({tool_name: tool.handler for tool_name, (tool, _) in self._extra.items()})
         # a tool the client may not use looks exactly like one that does not exist
+        if self.mail is not None and name in self.mail.names():
+            # checks, filter and texts are agent_tool_base.mailtools; for a client no mailbox names: unknown tool
+            return self.mail.call(name, args, who)
         if name not in handlers or not self._allowed(who, name):
             raise mcp.unknown_tool()
         try:

@@ -37,6 +37,15 @@ config.toml:
     dir = "/srv/agent-access"    # an existing directory this user may write to
     name = "bachman"             # optional: the file is <name>.json; a second instance needs another name
 
+    [mail.podcast]               # optional, any number: a mailbox the chat agent may list, read, move in and put
+    host = "imap.example.org"    # drafts into (never send, never delete); see agent_tool_base.mailtools.accounts
+    user = "podcast@example.org" # the password is the content of mail-<name>.password in the config directory
+    clients = ["merlin"]         # the chat clients that get this mailbox; it does not go through [clients]
+    folders = ["INBOX"]          # optional: what the tools see and may move between
+
+    [mailcheck]                  # needed with [mail]: who checks a mail's text before the chat agent reads it
+    url = "http://127.0.0.1:8768/mcp"   # Gregory's endpoint (its tool gregory_check); the token: mailcheck.token
+
     [expert]                     # optional: a model that writes the episode texts (see writer.py)
     url = "http://127.0.0.1:8768/mcp"
     skill = "podcast/shownotes"  # optional: the skill with the show's writing rules
@@ -240,6 +249,24 @@ def load_expert(path: Path):
         raise ConfigError("[expert] timeout_seconds must be a number from 10 to 1800")
     return ExpertConfig(url, section.get("skill", ""), section.get("tool", "gregory_ask") or "gregory_ask", timeout,
                         section.get("instructions", ""))
+
+
+def load_mail(path: Path, conf: Path):
+    """The mailboxes of [mail.<name>] and the check of [mailcheck] as (accounts, check), or None without [mail].
+    Both are read by agent-tool-base, which the other services with a mailbox use too."""
+    from agent_tool_base import mailcheck, mailtools
+
+    data = _load(path)
+    try:
+        accounts = mailtools.accounts(data.get("mail"), conf)
+        check = mailcheck.load(data.get("mailcheck"), conf)
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
+    if not accounts:
+        return None
+    if check is None:
+        raise ConfigError("[mail] needs [mailcheck]: no mail is read without a check")
+    return accounts, check
 
 
 def load_access(path: Path) -> AccessConfig | None:

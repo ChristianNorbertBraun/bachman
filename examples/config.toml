@@ -42,3 +42,15 @@ write = true                     # also offer discord_create_thread to the chat 
 [publish]                        # optional: rules for the tools that write to a platform
 timezone = "Europe/Berlin"       # publish times without an offset are meant in this zone (default UTC)
 forbidden = ["–", "—"]           # characters or words that titles and descriptions must not contain
+
+# The podcast's mailbox: the chat agent may list, read, move and put drafts into it; it cannot send or delete
+# (see README, "The podcast's mailbox"). The password: setup/set-mail-password.sh podcast. The token for the
+# check: setup/set-mailcheck-token.sh.
+#[mail.podcast]
+#host = "imap.example.org"
+#user = "podcast@example.org"
+#clients = ["merlin"]                # only these chat clients get the mailbox
+#folders = ["INBOX"]
+#
+#[mailcheck]
+#url = "http://127.0.0.1:8768/mcp"   # Gregory on this machine: it checks a mail's text before the agent reads it

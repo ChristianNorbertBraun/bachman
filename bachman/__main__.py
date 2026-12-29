@@ -21,11 +21,20 @@ from .connectors import ConnectorError
 from .version import __version__
 
 
+def _mail(paths: config.Paths, log=None):
+    """The mail tools, or None without a [mail] section."""
+    from agent_tool_base import mailtools
+
+    found = config.load_mail(paths.config, paths.conf)
+    return mailtools.MailTools(found[0], found[1], paths.state, log=log) if found else None
+
+
 def _report(paths: config.Paths, bridge, loaded) -> dict:
     import datetime as dt
 
     return access.report("bachman", __version__, bridge, paths.token_files(),
-                         access.credentials(paths, loaded, expert=config.load_expert(paths.config) is not None),
+                         access.credentials(paths, loaded, expert=config.load_expert(paths.config) is not None,
+                                            mail=bridge.mail.accounts if bridge.mail is not None else None),
                          dt.datetime.now(dt.timezone.utc))
 
 
@@ -47,7 +56,8 @@ def cmd_access(_: argparse.Namespace) -> int:
 
     paths = config.Paths.default()
     loaded = connectors.load(config.load_connector_tables(paths.config), paths.conf, None)
-    bridge = Bridge(None, log=lambda *_: None, connectors=tuple(loaded), clients=config.load_clients(paths.config))
+    bridge = Bridge(None, log=lambda *_: None, connectors=tuple(loaded), clients=config.load_clients(paths.config),
+                    mail=_mail(paths))
     print(json.dumps(_report(paths, bridge, loaded), ensure_ascii=False, indent=1, sort_keys=True))
     return 0
 
@@ -73,7 +83,8 @@ def cmd_serve(_: argparse.Namespace) -> int:
                     connectors=loaded,
                     clients=config.load_clients(paths.config),
                     expert=writer.Expert(requests, expert_cfg, paths.conf / "expert" / "token") if expert_cfg else None,
-                    drafts=writer.Drafts(paths.state / "drafts.json"))
+                    drafts=writer.Drafts(paths.state / "drafts.json"),
+                    mail=_mail(paths, log=lambda line: print(line, flush=True)))
     server = serve(bridge, tokens, port)
     updater.mark_running(paths.state)
     _publish_access(paths, bridge, loaded)
@@ -99,6 +110,7 @@ def cmd_config_check(_: argparse.Namespace) -> int:
     from . import connectors
 
     loaded = connectors.load(config.load_connector_tables(paths.config), paths.conf, None)
+    mail = config.load_mail(paths.config, paths.conf)
     if announce_cfg is not None and announce_cfg.connector not in {c.instance for c in loaded if c.name == "discord"}:
         raise config.ConfigError(f"[announce] connector = {announce_cfg.connector} is not a Discord connector under [connectors]")
     for name, groups in config.load_clients(paths.config).items():
@@ -107,6 +119,7 @@ def cmd_config_check(_: argparse.Namespace) -> int:
             raise config.ConfigError(f"[clients.{name}] names unknown tool groups: {', '.join(sorted(unknown))}")
     print(f"config ok (updates {'on' if update else 'off'}, planning document {'set' if document else 'not set'}, "
           f"connectors: {', '.join(c.instance for c in loaded) or 'none'}, "
+          f"mail: {', '.join(sorted(mail[0])) if mail else 'off'}, "
           f"access report {'on' if access_cfg else 'off'})")
     return 0
 
