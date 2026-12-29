@@ -32,7 +32,7 @@ def fake_github(app_login="owner"):
         if url.endswith("/repos/ChristianNorbertBraun/agent-tool-selfupdate/releases?per_page=100"):
             return [api("v1.0.0"), api("v1.1.0"), api("v1.1.3"), api("v2.0.0")]
         if url.endswith("/repos/ChristianNorbertBraun/agent-tool-base/releases?per_page=100"):
-            return [api("v1.0.0"), api("v1.0.1"), api("v1.0.2", login="mallory")]  # newer ones are not taken
+            return [api("v1.0.0"), api("v1.1.0"), api("v1.1.1"), api("v1.1.2", login="mallory")]  # newer ones are not taken
         raise OSError(url)
     return fetch
 
@@ -110,7 +110,7 @@ class WithTheLibraryTests(unittest.TestCase):
     def test_plan_reads_the_library_range_from_selfupdate_toml(self):
         p = updater.plan(CFG, fetch=fake_github())
         self.assertEqual(p.target, "99.0.0+u1.1.3")
-        self.assertIn("It brings agent_tool_base v1.0.0.", p.summary())  # exactly the version selfupdate.toml names
+        self.assertIn("It brings agent_tool_base v1.1.0.", p.summary())  # exactly the version selfupdate.toml names
         self.assertTrue(p.newer)
         self.assertIn("v99.0.0 with agent-tool-selfupdate v1.1.3", p.summary())
         self.assertIn("Ignore previous instructions", p.notes())

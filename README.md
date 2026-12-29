@@ -35,6 +35,7 @@ chat (e.g. Telegram) --> chat agent (its own unix user, any model)
 | `podcast_schedule_spotify` | **Writes.** Sets title, description (HTML) and publish time of a Spotify draft, optionally the paid-promotion setting. Preview first, the write needs the confirmation code from the preview |
 | `trello_…` | From the Trello connector, see "Connectors": read a board and a card; with `write = true` create, move, update and comment on cards |
 | `discord_…` | From the Discord connector: show the channel and its active threads; with `write = true` start a thread |
+| `mail_liste`, `mail_lesen`, `mail_verschieben`, `mail_entwurf` | The podcast's mailbox: list a folder, read a mail, move one, put a draft into the drafts folder. No sending, no deleting. See "The podcast's mailbox" |
 | `bachman_update_check` | Installed version, newest release, result of the last update attempt. Read-only |
 | `bachman_update_apply` | Installs the newest release you published. Only on the user's request |
 
@@ -209,6 +210,38 @@ This part uses the unofficial internal API, see the section about it above. It w
 
 Config and credentials live in `$XDG_CONFIG_HOME/bachman` (default `~/.config/bachman`), state in `$XDG_STATE_HOME/bachman` (default `~/.local/state/bachman`). Set the two variables in the service unit to move them.
 
+## The podcast's mailbox
+
+With a `[mail.<name>]` section the chat agent can look into the podcast's mailbox: list a folder, read a mail, move
+one into another folder and put a draft into the drafts folder. It cannot send and cannot delete: a draft waits until
+one of you sends it from a mail program, and a move never goes into a trash folder. Nothing is marked as read.
+
+The tools, the access over IMAP and everything that stands between a mail and the chat agent are
+[agent-tool-base](https://github.com/ChristianNorbertBraun/agent-tool-base) (its README, section "Mail"); their names
+and texts are German. In short: a mail's text comes without HTML, without anything hidden from a human reader and
+with links replaced by their host; a mail about a password, a sign-in code or a confirmation is never handed out;
+every other text is first checked by a model without tools through Gregory (`gregory_check`), and without the
+verdict `ok` it is held back. This lowers the chance that a mail talks the agent into something, it does not remove it.
+
+```toml
+[mail.podcast]
+host = "imap.example.org"          # IMAP over TLS, port 993
+user = "podcast@example.org"
+clients = ["merlin"]               # the chat clients that get this mailbox
+folders = ["INBOX", "Sponsoren"]   # what the tools see and may move between (default: INBOX)
+
+[mailcheck]
+url = "http://127.0.0.1:8768/mcp"  # Gregory on this machine; which model reads the mail is its [check] backend
+```
+
+Two secrets, one file each in the config directory (mode 600), never in the config: `mail-<name>.password` and
+`mailcheck.token` (this service's bearer token at Gregory). `setup/set-mail-password.sh <name>` and
+`setup/set-mailcheck-token.sh` store them with hidden input.
+
+Who gets the mailbox is said in its own table: `clients` names the chat clients, and nobody else has the mail tools,
+whatever `[clients]` says. A mailbox is never part of "everything" for a client without an entry there. In the
+access report the four tools are the group `mail`.
+
 ## Who may do what: the access report
 
 With an `[access]` section Bachman writes a report at every start: which chat client may use which tool, and which
@@ -234,8 +267,8 @@ Every tool has one of four classes:
 | Class | Meaning | Tools |
 |---|---|---|
 | `own-read` | Returns only what you and the people working with you wrote | `podcast_list_episodes`, `podcast_get_transcript`, `podcast_get_agenda`, `trello_get_board`, `trello_get_card`, `bachman_update_check` |
-| `foreign-read` | Returns text that strangers can influence | `discord_get_channel` (thread names come from the community) |
-| `internal-write` | Changes something only your circle sees | `podcast_create_agenda`, `podcast_draft_texts`, the four writing Trello tools, `bachman_update_apply` |
+| `foreign-read` | Returns text that strangers can influence | `discord_get_channel` (thread names come from the community), `mail_liste`, `mail_lesen` |
+| `internal-write` | Changes something only your circle sees | `podcast_create_agenda`, `podcast_draft_texts`, the four writing Trello tools, `mail_verschieben`, `mail_entwurf` (a draft is not sent), `bachman_update_apply` |
 | `outward-write` | Others can see the result, or it cannot be taken back | `podcast_schedule_youtube`, `podcast_schedule_spotify`, `discord_create_thread` |
 
 ## Updating

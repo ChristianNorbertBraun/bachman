@@ -25,12 +25,17 @@ def _google_scopes(token_file: Path) -> tuple[str, ...]:
     return tuple(sorted(s.rsplit("/", 1)[-1] for s in granted if isinstance(s, str) and EXTRA_TEXT_RE.fullmatch(s.rsplit("/", 1)[-1])))
 
 
-def credentials(paths, connectors=(), expert: bool = False) -> list[Credential]:
-    """What this service holds: the built-in logins, the expert's token when it is configured, one per connector."""
+def credentials(paths, connectors=(), expert: bool = False, mail=None) -> list[Credential]:
+    """What this service holds: the built-in logins, the expert's token when it is configured, one per connector,
+    and with mailboxes (`mail`: the accounts of config.load_mail) their passwords and the token for the check."""
     out = [Credential("spotify", "cookie", (paths.spotify / "sp_dc", paths.spotify / "sp_key")),
            Credential("google", "oauth", (paths.google / "token.json",), _google_scopes(paths.google / "token.json"))]
     if expert:
         out.append(Credential("expert", "bearer", (paths.conf / "expert" / "token",)))
     out += [Credential(c.instance, c.credential_kind, tuple(c.conf_dir / f for f in c.credential_files))
             for c in connectors]
+    if mail:
+        from agent_tool_base import mailcheck, mailtools
+
+        out += mailtools.credentials(mail) + [mailcheck.credential(paths.conf)]
     return out
